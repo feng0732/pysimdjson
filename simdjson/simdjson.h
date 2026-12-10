@@ -6180,6 +6180,15 @@ public:
   inline simdjson_result<element> at(size_t index) const noexcept;
 
   /**
+   * @internal Relocate the child element whose header word sits at the given
+   * tape index. Used by the pysimdjson proxy's lazily-built position table,
+   * which records one tape index per immediate child during a single scan and
+   * then serves subscripts in O(1). The caller must obtain tape indices by
+   * iterating this same array.
+   */
+  inline simdjson_result<element> element_at_tape_index(size_t tape_index) const noexcept;
+
+  /**
    * Gets the values of items in an array element
    * This function has linear-time complexity: the values are checked one by one.
    *
@@ -7510,6 +7519,13 @@ public:
 
   /** The type of this element. */
   simdjson_inline element_type type() const noexcept;
+
+  /**
+   * @internal The tape index of this element's own header word.
+   * Used by the pysimdjson array position table to relocate elements without
+   * re-traversing the array.
+   */
+  simdjson_inline size_t tape_index() const noexcept;
 
   /**
    * Cast this element to an array.
@@ -9703,6 +9719,11 @@ inline simdjson_result<element> array::at(size_t index) const noexcept {
   return INDEX_OUT_OF_BOUNDS;
 }
 
+inline simdjson_result<element> array::element_at_tape_index(size_t tape_index) const noexcept {
+  SIMDJSON_DEVELOPMENT_ASSERT(tape.usable()); // https://github.com/simdjson/simdjson/issues/1914
+  return element(internal::tape_ref(tape.doc, tape_index));
+}
+
 inline std::vector<element>& array::get_values(std::vector<element>& out) const noexcept {
   out.reserve(this->size());
   for (auto element : *this) {
@@ -10399,6 +10420,7 @@ namespace dom {
 //
 simdjson_inline element::element() noexcept : tape{} {}
 simdjson_inline element::element(const internal::tape_ref &_tape) noexcept : tape{_tape} { }
+simdjson_inline size_t element::tape_index() const noexcept { return tape.json_index; }
 
 inline element_type element::type() const noexcept {
   SIMDJSON_DEVELOPMENT_ASSERT(tape.usable()); // https://github.com/simdjson/simdjson/issues/1914

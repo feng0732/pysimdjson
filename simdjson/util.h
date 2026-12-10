@@ -1,5 +1,7 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
+#include <vector>
+#include <cstdint>
 #include "simdjson.h"
 
 #ifndef _PY_SIMDJSON_ERRORS
@@ -62,4 +64,35 @@
         simdjson::get_active_implementation() = t;
         return;
     }
+
+namespace pysimdjson {
+// Compact O(1) index over an array's immediate children.
+//
+// simdjson's dom::array::at(i) walks the tape from the first child on every
+// call, so repeated subscript access (and negative indices, which normalize to
+// a large positive one) is quadratic. ArrayIndex records the tape word index
+// of every child's header during a single sequential scan; each later lookup
+// reconstructs the native element handle in O(1). Storage is one uint32_t per
+// child (at most 4 bytes/element). The table owns no document state: the
+// Cython Array proxy keeps its _Document owner alive, and the array handle
+// passed to element_at() references that same document.
+class ArrayIndex {
+public:
+    explicit ArrayIndex(simdjson::dom::array source) {
+        positions_.reserve(source.size());
+        for (simdjson::dom::element child : source) {
+            positions_.push_back(static_cast<uint32_t>(child.tape_index()));
+        }
+    }
+
+    size_t size() const noexcept { return positions_.size(); }
+
+    simdjson::dom::element element_at(simdjson::dom::array source, size_t index) const {
+        return source.element_at_tape_index(positions_[index]).value();
+    }
+
+private:
+    std::vector<uint32_t> positions_;
+};
+} // namespace pysimdjson
 #endif

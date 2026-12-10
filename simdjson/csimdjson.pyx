@@ -174,6 +174,10 @@ cdef class Array:
     """
     cdef _Document owner
     cdef simd_array c_element
+    # Lazily-built O(1) child position table (pysimdjson::ArrayIndex,
+    # 4 bytes per element). Owned here and freed with the proxy; the native
+    # positions point into owner.document, which this proxy keeps alive.
+    cdef unique_ptr[ArrayIndex] index_cache
 
     @staticmethod
     cdef inline from_element(_Document owner, simd_element src):
@@ -181,6 +185,14 @@ cdef class Array:
         self.owner = owner
         self.c_element = src.get_array()
         return self
+
+    cdef inline simd_element _element_at(self, size_t index):
+        # The first scalar subscript pays for one sequential tape scan; every
+        # later lookup is a constant-time table hit. This replaces the native
+        # array::at() walk that restarted from the first child on every call.
+        if not self.index_cache:
+            self.index_cache.reset(new ArrayIndex(self.c_element))
+        return dereference(self.index_cache).element_at(self.c_element, index)
 
     @property
     def parser(self):
@@ -240,7 +252,7 @@ cdef class Array:
             index += array_size
         if index < 0 or index >= array_size:
             raise IndexError('array index out of range')
-        return element_to_primitive(self.owner, self.c_element.at(<size_t>index))
+        return element_to_primitive(self.owner, self._element_at(<size_t>index))
 
     def __len__(self):
         return self.c_element.size()

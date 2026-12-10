@@ -133,3 +133,10 @@ cdef extern from "simdjson.h" namespace "simdjson::dom":
 
         simd_element parse_into_document_unpadded(simd_document&, const unsigned char *, size_t) \
             except +simdjson_error_handler
+
+
+cdef extern from "util.h" namespace "pysimdjson":
+    cdef cppclass ArrayIndex:
+        ArrayIndex(simd_array) except +simdjson_error_handler
+        size_t size()
+        simd_element element_at(simd_array, size_t) except +simdjson_error_handler
